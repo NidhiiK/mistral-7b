@@ -29,10 +29,14 @@ def get_data(tokenizer_name: str, n_stories: int, cache_path: str):
     data = {}
     for split, n in [("train", n_stories), ("validation", 2000)]:
         ds = load_dataset("roneneldan/TinyStories", split=f"{split}[:{n}]")
-        enc = tok(ds["text"], add_special_tokens=False)["input_ids"]
+        # datasets>=4 returns a lazy Column for ds["text"], not a list; the tokenizer
+        # only accepts real str / list[str], so materialise it (and drop empty rows).
+        texts = [t for t in ds["text"] if isinstance(t, str) and t.strip()]
         flat = []
-        for ids in enc:                    # <s> story </s> <s> story </s> ...
-            flat += [tok.bos_token_id] + ids + [tok.eos_token_id]
+        for i in range(0, len(texts), 10_000):   # tokenize in chunks to keep memory flat
+            enc = tok(texts[i:i + 10_000], add_special_tokens=False)["input_ids"]
+            for ids in enc:                      # <s> story </s> <s> story </s> ...
+                flat += [tok.bos_token_id] + ids + [tok.eos_token_id]
         data[split] = torch.tensor(flat, dtype=torch.int32)
         print(f"{split}: {len(flat)/1e6:.1f}M tokens")
     os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
