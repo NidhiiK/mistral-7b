@@ -1,6 +1,6 @@
 # Mistral 7B, re-implemented from scratch
 
-**Interactive lab:** `https://NidhiiK.github.io/mistral-7b-from-scratch/lab/` · **Live demo:** _your Hugging Face Space link_
+**Interactive lab:** [NidhiiK.github.io/mistral-7b/lab](https://NidhiiK.github.io/mistral-7b/lab/) · **Live demo:** _your Hugging Face Space link_
 
 A from-scratch PyTorch implementation of [Mistral 7B](https://arxiv.org/abs/2310.06825) (Jiang et al., 2023). It is verified against Hugging Face's implementation, runs the official 7.24B weights, and comes with experiments that test the paper's claims and a visual lab you can play with.
 
