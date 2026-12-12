@@ -1,0 +1,9 @@
+torch>=2.2
+transformers>=4.44
+safetensors
+huggingface_hub
+sentencepiece
+datasets
+matplotlib
+pytest
+jupyter

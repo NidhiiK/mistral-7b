@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mistral 7B Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical lab notebook, precise and calm.
+   IDEA: a bench of instruments; each paper idea is a device you turn the knobs on.
+   PICTURE: the attention mask grid itself, live, as the hero.
+   COLOUR and TYPE: white, ink, red accent, slate support, pale panels; Source Serif 4 + Inter.
+   LAYOUT: headline full width, instrument panels divided by rules, controls beside each picture. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e9eef1);--mute:light-dark(#5b6670,#9fb0bb);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d2);--panel:light-dark(#e3ecf0,#1a2830);--rule:light-dark(#cfd8de,#2c3d47);--off:light-dark(#f3f6f8,#15222a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.05;text-wrap:balance;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,52px)}h2{font-size:clamp(24px,3vw,32px)}
+p{max-width:68ch;margin:.4em 0}.mute{color:var(--mute);font-size:14px}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px);border-top:1px solid var(--rule)}.wrap{max-width:1240px;margin:0 auto}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.ctl{background:var(--panel);padding:18px;border-radius:6px}
+label{display:block;font-size:14px;font-weight:500;margin:12px 0 2px}label:first-child{margin-top:0}
+input[type=range]{width:100%;height:44px;accent-color:var(--red)}
+button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;margin:4px 6px 4px 0}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}button:focus-visible,input:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
+.big{font:600 clamp(28px,4vw,44px)/1.1 "Source Serif 4",serif}.big small{font:500 14px Inter;color:var(--mute);display:block;margin-top:4px}
+.fig{position:relative;min-height:340px}.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+code{overflow-wrap:anywhere}
+.scroll{overflow-x:auto;display:flex;gap:18px;white-space:nowrap;font-size:14px}.scroll a{flex:none;color:var(--slate)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>.hero{padding-top:clamp(24px,4vw,48px)}.tab{display:inline-block;background:var(--red);color:#fff;font-size:13px;font-weight:600;padding:3px 10px;border-radius:3px;margin-bottom:14px}.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;margin-top:8px}.sw{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}</style>
+<header class="band hero" style="border-top:0">
+ <div class="wrap">
+  <span class="tab">Lab · arXiv 2310.06825</span>
+  <h1>Mistral 7B, taken apart: turn the knobs and watch the paper work</h1>
+  <p class="mute">Every picture below is computed live from the same formulas as the PyTorch code in <code>mistral_scratch/</code>. Change a slider and the paper's claims either hold or break in front of you.</p>
+  <div class="grid" style="margin-top:22px">
+   <div><div class="fig" style="min-height:0;aspect-ratio:1;max-height:440px"><canvas id="mask" aria-label="attention mask grid"></canvas></div>
+    <div class="legend"><span><i class="sw" style="background:var(--red)"></i>token may attend</span><span><i class="sw" style="background:var(--panel)"></i>blocked by causal mask</span><span><i class="sw" style="background:var(--slate);opacity:.35"></i>blocked by sliding window</span></div></div>
+   <div class="ctl">
+    <label for="mT">Sequence length T: <b id="mTv"></b></label><input id="mT" type="range" min="8" max="48" value="24">
+    <label for="mW">Window W: <b id="mWv"></b></label><input id="mW" type="range" min="1" max="48" value="6">
+    <div style="margin-top:14px" class="big" id="mBig"></div>
+    <p class="mute" id="mTxt"></p>
+    <p style="font-size:15px">Rows are the token doing the looking, columns the tokens it can read. Vanilla causal attention fills the whole lower triangle, so cost grows with T². Sliding-window attention keeps only a diagonal band W wide, so each new token costs at most W reads, however long the text gets.</p>
+   </div>
+  </div>
+ </div>
+</header>
+
+<nav class="band" style="padding-block:14px"><div class="wrap scroll"><a href="#reach">Receptive field</a><a href="#ring">Rolling buffer</a><a href="#gqa">Grouped-query attention</a><a href="#memory">KV-cache memory</a><a href="#rope">RoPE</a><a href="#results">Table 2</a><a href="#params">Where the 7.24B parameters live</a></div></nav>
+
+<section class="band" id="reach"><div class="wrap grid">
+ <div><h2>Stacked windows see far: about k × W tokens after k layers</h2>
+  <div class="fig" style="min-height:300px"><svg id="reachSvg" aria-label="receptive field staircase"></svg></div></div>
+ <div class="ctl">
+  <label for="rK">Layers k: <b id="rKv"></b></label><input id="rK" type="range" min="1" max="12" value="5">
+  <label for="rW">Window W: <b id="rWv"></b></label><input id="rW" type="range" min="2" max="12" value="5">
+  <div class="big" id="rBig" style="margin-top:12px"></div>
+  <p style="font-size:15px">Layer 1 reads W tokens. Layer 2 reads W hidden states that each already summarised W tokens, and so on: information hops back W−1 positions per layer. For Mistral 7B, 32 layers × 4096 gives a <b>theoretical span of about 131K tokens</b>. "Theoretical", because a fact has to survive many hops to arrive. In the repo, notebook 02 measures this staircase with gradients on a real model.</p>
+ </div>
+</div></section>
+
+<style>.slots{display:grid;gap:6px;margin:14px 0}.slot{background:var(--off);border:1px solid var(--rule);border-radius:6px;padding:10px 6px;text-align:center;font-weight:600;min-height:66px;transition:background .3s}.slot small{display:block;font-weight:400;font-size:13px;color:var(--mute)}.slot.new{background:var(--red);color:#fff;border-color:var(--red)}.slot.new small{color:#fff}.stream{display:flex;flex-wrap:wrap;gap:6px;font-size:15px}.stream span{padding:2px 8px;border-radius:4px;background:var(--off)}.stream .in{background:var(--slate);color:#fff}.stream .gone{text-decoration:line-through;color:var(--mute)}</style>
+<section class="band" id="ring"><div class="wrap grid">
+ <div><h2>Rolling buffer cache: token i goes to slot i mod W</h2>
+  <div class="stream" id="ringStream"></div>
+  <div class="slots" id="ringSlots"></div>
+  <p class="mute" id="ringTxt"></p></div>
+ <div class="ctl">
+  <label for="gW">Cache slots W: <b id="gWv"></b></label><input id="gW" type="range" min="2" max="8" value="4">
+  <button class="pri" id="gStep">Next token</button><button id="gPlay">Play</button><button id="gReset">Reset</button>
+  <p style="font-size:15px">With a sliding window, a key older than W tokens is never read again, so the cache only needs W slots. The newest token overwrites the one that just left the window. Slots end up out of order, and that is fine: every key was rotated by RoPE for its own position <i>before</i> it was stored, and attention is a weighted sum that doesn't care about order. The repo's test shows decoding with W slots gives exactly the same logits as recomputing everything.</p>
+ </div>
+</div></section>
+
+<section class="band" id="gqa"><div class="wrap grid">
+ <div><h2>Grouped-query attention: query heads share key/value heads</h2>
+  <div class="fig" style="min-height:260px"><svg id="gqaSvg" aria-label="query heads grouped onto KV heads"></svg></div></div>
+ <div class="ctl">
+  <label for="qH">Query heads: <b>32</b> (fixed, as in Mistral 7B)</label>
+  <label for="qK">Key/value heads: <b id="qKv"></b></label><input id="qK" type="range" min="0" max="5" value="3">
+  <div class="big" id="qBig" style="margin-top:12px"></div>
+  <p style="font-size:15px">Multi-head attention (32 KV heads) caches the most. Multi-query attention (1 KV head) caches the least but loses some quality. Mistral picks <b>8</b>: each KV head serves a group of 4 query heads, so the cache is 4× smaller than MHA with quality close to it. Notebook 05 trains all three on a tiny model so you can see the trade-off.</p>
+ </div>
+</div></section>
+
+<style>.bars{display:grid;gap:12px;margin-top:10px}.bar{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 6em;gap:10px;align-items:center;font-size:15px}.bar .t{height:26px;background:var(--off);border-radius:3px;overflow:hidden}.bar .t i{display:block;height:100%;transition:width .25s}.bar b{text-align:right;white-space:nowrap}@media(max-width:600px){.bar{grid-template-columns:minmax(0,1fr) 5.5em}.bar .t{grid-column:1/-1;grid-row:2}}</style>
+<section class="band" id="memory"><div class="wrap grid">
+ <div><h2>KV-cache memory for one Mistral 7B conversation</h2>
+  <div class="bars" id="memBars"></div>
+  <div class="fig" style="min-height:260px;margin-top:22px"><svg id="memSvg" aria-label="memory vs sequence length"></svg></div></div>
+ <div class="ctl">
+  <label for="sL">Sequence length: <b id="sLv"></b></label><input id="sL" type="range" min="10" max="17" value="15">
+  <label for="bS">Batch size (users served at once): <b id="bSv"></b></label><input id="bS" type="range" min="1" max="64" value="1">
+  <div class="big" id="memBig" style="margin-top:12px"></div>
+  <p style="font-size:15px">Formula: 2 (K and V) × 32 layers × KV heads × 128 × tokens × 2 bytes (fp16). At 32K tokens the rolling buffer is <b>8× smaller</b> than a normal GQA cache: the paper's number. Raise the batch size and see why serving cost, not model size, is the real bottleneck.</p>
+ </div>
+</div></section>
+
+<section class="band" id="rope"><div class="wrap grid">
+ <div><h2>RoPE: position becomes a rotation, and only distance survives</h2>
+  <div class="fig" style="min-height:340px"><svg id="ropeSvg" aria-label="query and key vectors rotated by position"></svg></div></div>
+ <div class="ctl">
+  <label for="pM">Query position m: <b id="pMv"></b></label><input id="pM" type="range" min="0" max="60" value="9">
+  <label for="pN">Key position n: <b id="pNv"></b></label><input id="pN" type="range" min="0" max="60" value="4">
+  <label for="pI">Pair index i (0 = fastest spin): <b id="pIv"></b></label><input id="pI" type="range" min="0" max="12" value="2">
+  <button id="pShift">Shift both by +20</button>
+  <div class="big" id="pBig" style="margin-top:8px"></div>
+  <p style="font-size:15px">Each 128-number query/key is cut into 64 pairs. Pair i at position m is rotated by m·θ<sub>i</sub>, with θ<sub>i</sub> = 10000<sup>−2i/128</sup>. The dot product of q and k depends only on the angle between them, (m−n)·θ<sub>i</sub>. Press "Shift both": positions change, the score doesn't.</p>
+ </div>
+</div></section>
+
+<style>.res{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:22px 28px;margin-top:14px}.res h3{font:600 15px Inter;margin:0 0 6px}.res .bar{grid-template-columns:6.5em minmax(0,1fr) 3em;font-size:13px;gap:6px}.res .bar .t{height:14px}.res .bar .t{grid-column:auto;grid-row:auto}.flag{outline:2px solid var(--red);outline-offset:6px;border-radius:4px}</style>
+<section class="band" id="results"><div class="wrap">
+ <h2>Table 2: Mistral 7B beats Llama 2 13B on 11 of 12 benchmarks</h2>
+ <p>The paper's text says "all metrics"; its own table shows one exception, outlined in red: <b>Natural Questions, 28.8 vs 29.0</b>. Knowledge-heavy tests need parameters to store facts, and the paper says as much.</p>
+ <div class="res" id="res"></div>
+ <p class="mute" style="margin-top:14px">Source: Jiang et al. 2023, Table 2 (accuracy %, all models re-evaluated by the authors).</p>
+</div></section>
+
+<section class="band" id="params"><div class="wrap">
+ <h2>Where the 7.24 billion parameters live</h2>
+ <div class="bars" id="pBars"></div>
+ <p class="mute" style="margin-top:12px">Per layer: attention 41.9M (wq 16.8M, wk 4.2M, wv 4.2M, wo 16.8M) + SwiGLU 176.2M + two norms. GQA is why wk and wv are a quarter the size of wq.</p>
+ <p style="margin-top:20px">Code, notebooks and the full learning path: <code>github.com/NidhiiK/mistral-7b-from-scratch</code></p>
+</div></section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const probe=document.createElement('i'); probe.style.display='none'; document.body.appendChild(probe);
+const css=n=>{probe.style.color=`var(${n})`; return getComputedStyle(probe).color;};   // resolves light-dark() for canvas
+const fmtB=b=>b>=2**30?(b/2**30).toFixed(b>=10*2**30?0:1)+' GiB':(b/2**20).toFixed(0)+' MiB';
+
+/* ---------- 1. mask grid ---------- */
+const mc=$('mask');
+function drawMask(){
+  const T=+$('mT').value, W=Math.min(+$('mW').value,T); $('mW').max=T;
+  $('mTv').textContent=T; $('mWv').textContent=W;
+  const r=mc.getBoundingClientRect(), d=devicePixelRatio||1; mc.width=r.width*d; mc.height=r.height*d;
+  const g=mc.getContext('2d'); g.scale(d,d);
+  const s=Math.min(r.width,r.height)/T, ox=(r.width-s*T)/2;
+  let on=0;
+  for(let i=0;i<T;i++)for(let j=0;j<T;j++){
+    const causal=j<=i, inW=j>i-W;
+    g.fillStyle=causal&&inW?css('--red'):causal?css('--slate'):css('--panel');
+    g.globalAlpha=causal&&!inW?.35:1; if(causal&&inW)on++;
+    g.fillRect(ox+j*s+.5,i*s+.5,s-1,s-1);
+  }
+  g.globalAlpha=1;
+  const full=T*(T+1)/2;
+  $('mBig').innerHTML=`${on} <span style="font-size:.55em;color:var(--mute)">of ${full} pairs</span><small>attention scores computed with window ${W} vs. full causal</small>`;
+  $('mTxt').textContent=`Full attention cost grows like T²/2 = ${full}. With the window it grows like T×W ≈ ${on}: ${(full/on).toFixed(1)}× less work at this length.`;
+}
+
+/* ---------- 2. receptive field ---------- */
+function drawReach(){
+  const K=+$('rK').value, W=+$('rW').value, s=$('reachSvg'); $('rKv').textContent=K; $('rWv').textContent=W;
+  if(s.clientWidth<40)return; const w=s.clientWidth, h=s.clientHeight, T=Math.max(K*(W-1)+6,24), cw=(w-40)/T, rh=(h-30)/K;
+  let o='';
+  for(let k=1;k<=K;k++){const reach=k*(W-1);
+    for(let t=0;t<T;t++){const ok=t>=T-1-reach;
+      o+=`<rect x="${40+t*cw+.5}" y="${(k-1)*rh+2}" width="${Math.max(cw-1,.5)}" height="${rh-4}" rx="1" fill="${ok?'var(--red)':'var(--off)'}" opacity="${ok?(1-(k-1)/(K+2)):1}"/>`;}
+    o+=`<text x="0" y="${(k-.5)*rh+5}" font-size="13" fill="var(--mute)">L${k}</text>`;}
+  o+=`<text x="${w-4}" y="${h-6}" text-anchor="end" font-size="13" fill="var(--mute)">input positions →  last token is on the right</text>`;
+  s.innerHTML=o;
+  $('rBig').innerHTML=`${K*(W-1)} tokens back<small>after ${K} layers with W = ${W}. Mistral 7B: 32 × 4096 ≈ 131,072</small>`;
+}
+
+/* ---------- 3. rolling buffer ---------- */
+const words="This is an example of rolling buffer cache that never grows past W slots".split(' ');
+let t=0, timer=null;
+function drawRing(){
+  const W=+$('gW').value; $('gWv').textContent=W;
+  const slots=Array(W).fill(null);
+  for(let i=0;i<t;i++)slots[i%W]=i;
+  $('ringSlots').style.gridTemplateColumns=`repeat(${W},minmax(0,1fr))`;
+  $('ringSlots').innerHTML=slots.map((p,k)=>`<div class="slot ${p===t-1?'new':''}">${p===null?'·':words[p]}<small>slot ${k}${p===null?'':' · pos '+p}</small></div>`).join('');
+  $('ringStream').innerHTML=words.map((w,i)=>`<span class="${i>=t?'':i>=t-W?'in':'gone'}">${w}</span>`).join('');
+  $('ringTxt').textContent=t===0?'Press "Next token" to stream the sentence in.':`Token ${t-1} ("${words[t-1]}") written to slot ${(t-1)%W} = ${t-1} mod ${W}.`+(t>W?` It overwrote position ${t-1-W}, which just left the window.`:'')+` Cache size: ${W} slots, forever.`;
+}
+function step(){t=t>=words.length?0:t+1;drawRing();}
+
+/* ---------- 4. GQA ---------- */
+const kvOpts=[1,2,4,8,16,32];
+function drawGQA(){
+  const KV=kvOpts[+$('qK').value], s=$('gqaSvg'), w=s.clientWidth, h=s.clientHeight; if(w<40)return; $('qKv').textContent=KV+(KV===32?' (MHA)':KV===1?' (MQA)':KV===8?' (Mistral, GQA)':' (GQA)');
+  const qw=(w-20)/32, kw=(w-20)/KV, grp=32/KV, pal=['var(--red)','var(--slate)'];
+  let o='';
+  for(let q=0;q<32;q++){const g=Math.floor(q/grp), x=10+q*qw+qw/2, kx=10+g*kw+kw/2;
+    o+=`<line x1="${x}" y1="56" x2="${kx}" y2="${h-64}" stroke="${pal[g%2]}" stroke-opacity=".45"/>`;
+    o+=`<rect x="${10+q*qw+1}" y="22" width="${qw-2}" height="34" rx="3" fill="${pal[g%2]}"/>`;}
+  for(let k=0;k<KV;k++)o+=`<rect x="${10+k*kw+2}" y="${h-64}" width="${kw-4}" height="34" rx="3" fill="var(--ink)"/>`;
+  o+=`<text x="10" y="14" font-size="13" fill="var(--mute)">32 query heads</text><text x="10" y="${h-12}" font-size="13" fill="var(--mute)">${KV} key/value head${KV>1?'s':''}: these are what the cache stores</text>`;
+  s.innerHTML=o;
+  const per=2*32*KV*128*2;
+  $('qBig').innerHTML=`${per/1024} KiB per token<small>KV cache, fp16 · ${32/KV} query heads per KV head · ${(32/KV)}× smaller than MHA</small>`;
+}
+
+/* ---------- 5. memory ---------- */
+const kvb=(T,kv,roll)=>2*32*kv*128*(roll?Math.min(T,4096):T)*2;
+function drawMem(){
+  const T=2**+$('sL').value, B=+$('bS').value; $('sLv').textContent=T.toLocaleString()+' tokens'; $('bSv').textContent=B;
+  const rows=[['MHA, normal cache',kvb(T,32,0)*B,'var(--mute)'],['GQA, normal cache',kvb(T,8,0)*B,'var(--slate)'],['GQA + rolling buffer',kvb(T,8,1)*B,'var(--red)']];
+  const mx=Math.max(...rows.map(r=>r[1]));
+  $('memBars').innerHTML=rows.map(r=>`<div class="bar"><span>${r[0]}</span><div class="t"><i style="width:${100*r[1]/mx}%;background:${r[2]}"></i></div><b>${fmtB(r[1])}</b></div>`).join('');
+  $('memBig').innerHTML=`${(rows[1][1]/rows[2][1]).toFixed(1)}× saved<small>rolling buffer vs. normal GQA cache · weights alone are 14.5 GB</small>`;
+  const s=$('memSvg'), w=s.clientWidth, h=s.clientHeight; if(w<40)return; const L=[10,11,12,13,14,15,16,17], P=44;
+  const ymax=kvb(2**17,32,0)/2**30, X=i=>P+i*(w-P-12)/(L.length-1), Y=v=>h-28-(v/ymax)*(h-48);
+  let o=`<line x1="${P}" y1="${h-28}" x2="${w-12}" y2="${h-28}" stroke="var(--rule)"/>`;
+  [0,16,32,48,64].forEach(v=>{o+=`<text x="${P-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${v}</text><line x1="${P}" x2="${w-12}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)" stroke-opacity=".5"/>`});
+  L.forEach((l,i)=>{if(w>520||i%2==0)o+=`<text x="${X(i)}" y="${h-10}" text-anchor="middle" font-size="12" fill="var(--mute)">${2**l>=1024?(2**l/1024)+'K':2**l}</text>`});
+  [[32,0,'var(--mute)'],[8,0,'var(--slate)'],[8,1,'var(--red)']].forEach(([kv,r,c])=>{o+=`<polyline fill="none" stroke="${c}" stroke-width="2.5" points="${L.map((l,i)=>X(i)+','+Y(kvb(2**l,kv,r)/2**30)).join(' ')}"/>`});
+  const cur=L.indexOf(+$('sL').value); if(cur>=0)o+=`<line x1="${X(cur)}" x2="${X(cur)}" y1="12" y2="${h-28}" stroke="var(--ink)" stroke-dasharray="3 3"/>`;
+  o+=`<text x="${P}" y="12" font-size="12" fill="var(--mute)">GiB per sequence vs. length (batch 1)</text>`;
+  s.innerHTML=o;
+}
+
+/* ---------- 6. RoPE ---------- */
+function drawRope(){
+  const m=+$('pM').value, n=+$('pN').value, i=+$('pI').value, th=Math.pow(10000,-2*i/128);
+  $('pMv').textContent=m; $('pNv').textContent=n; $('pIv').textContent=i+'  (θ = '+th.toFixed(3)+' rad/token)';
+  const s=$('ropeSvg'), w=s.clientWidth, h=s.clientHeight; if(w<40)return; const cx=w/2, cy=h/2, R=Math.min(w,h)/2-34;
+  const q0=0.35, k0=-0.6;  // base angles of the un-rotated q and k pair
+  const aq=q0+m*th, ak=k0+n*th, dot=Math.cos(aq-ak);
+  const arm=(a,c,lab)=>`<line x1="${cx}" y1="${cy}" x2="${cx+R*Math.cos(a)}" y2="${cy-R*Math.sin(a)}" stroke="${c}" stroke-width="4" stroke-linecap="round"/><circle cx="${cx+R*Math.cos(a)}" cy="${cy-R*Math.sin(a)}" r="7" fill="${c}"/><text x="${cx+(R+18)*Math.cos(a)}" y="${cy-(R+18)*Math.sin(a)+5}" text-anchor="middle" font-size="14" font-weight="600" fill="${c}">${lab}</text>`;
+  s.innerHTML=`<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="var(--rule)" stroke-width="2"/><line x1="${cx-R}" x2="${cx+R}" y1="${cy}" y2="${cy}" stroke="var(--rule)"/><line y1="${cy-R}" y2="${cy+R}" x1="${cx}" x2="${cx}" stroke="var(--rule)"/>`+arm(ak,'var(--slate)','k@'+n)+arm(aq,'var(--red)','q@'+m);
+  $('pBig').innerHTML=`score ${dot.toFixed(3)}<small>depends only on m − n = ${m-n} (angle ${(((m-n)*th)%(2*Math.PI)).toFixed(2)} rad)</small>`;
+}
+
+/* ---------- 7. Table 2 ---------- */
+const bench=['MMLU','HellaSwag','WinoGrande','PIQA','ARC-e','ARC-c','NQ','TriviaQA','HumanEval','MBPP','MATH','GSM8K'];
+const T2={'Mistral 7B':[60.1,81.3,75.3,83.0,80.0,55.5,28.8,69.9,30.5,47.5,13.1,52.2],'Llama 2 13B':[55.6,80.7,72.9,80.8,75.2,48.8,29.0,69.6,18.9,35.4,6.0,34.3],'Llama 2 7B':[44.4,77.1,69.5,77.9,68.7,43.2,24.7,63.8,11.6,26.1,3.9,16.0]};
+const col={'Mistral 7B':'var(--red)','Llama 2 13B':'var(--slate)','Llama 2 7B':'var(--mute)'};
+$('res').innerHTML=bench.map((b,j)=>{const mx=Math.max(...Object.values(T2).map(v=>v[j]));
+  return `<div class="${b==='NQ'?'flag':''}"><h3>${b}</h3>`+Object.entries(T2).map(([n,v])=>`<div class="bar"><span>${n}</span><div class="t"><i style="width:${100*v[j]/mx}%;background:${col[n]}"></i></div><b>${v[j].toFixed(1)}</b></div>`).join('')+'</div>'}).join('');
+
+/* ---------- 8. parameters ---------- */
+const PR=[['SwiGLU feed-forward (32 layers)',5637144576,'var(--red)'],['Attention (32 layers)',1342177280,'var(--slate)'],['Output head',131072000,'var(--ink)'],['Token embeddings',131072000,'var(--mute)'],['RMSNorm weights',266240,'var(--rule)']];
+$('pBars').innerHTML=PR.map(r=>`<div class="bar"><span>${r[0]}</span><div class="t"><i style="width:${Math.max(100*r[1]/PR[0][1],.4)}%;background:${r[2]}"></i></div><b>${r[1]>=1e9?(r[1]/1e9).toFixed(2)+'B':(r[1]/1e6).toFixed(1)+'M'}</b></div>`).join('')+`<div class="bar"><span><b>Total</b></span><div></div><b>7.24B</b></div>`;
+
+/* ---------- wiring ---------- */
+['mT','mW'].forEach(id=>$(id).addEventListener('input',drawMask));
+['rK','rW'].forEach(id=>$(id).addEventListener('input',drawReach));
+$('gW').addEventListener('input',()=>{t=0;drawRing()});
+$('gStep').addEventListener('click',step);
+$('gReset').addEventListener('click',()=>{t=0;drawRing()});
+$('gPlay').addEventListener('click',()=>{if(timer){clearInterval(timer);timer=null;$('gPlay').textContent='Play';return}
+  $('gPlay').textContent='Pause';timer=setInterval(step,900)});
+$('qK').addEventListener('input',drawGQA);
+['sL','bS'].forEach(id=>$(id).addEventListener('input',drawMem));
+['pM','pN','pI'].forEach(id=>$(id).addEventListener('input',drawRope));
+$('pShift').addEventListener('click',()=>{const m=$('pM'),n=$('pN');let a=+m.value,b=+n.value;
+  if(a+20>60||b+20>60){const d=Math.min(a,b);a-=d;b-=d}else{a+=20;b+=20}m.value=a;n.value=b;drawRope()});
+const all=()=>{drawMask();drawReach();drawGQA();drawMem();drawRope()};
+const ro=new ResizeObserver(all); ['mask','reachSvg','gqaSvg','memSvg','ropeSvg'].forEach(id=>ro.observe($(id)));
+new MutationObserver(all).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+drawRing(); all();
+}
+</script>
+</body>
+</html>
