@@ -17,7 +17,7 @@ Why Kaggle over Colab free: Kaggle shows you a fixed weekly GPU quota (around 30
 
 ## Step 1 · Accounts (30 minutes, once)
 
-1. **GitHub**: you have one. Create an empty public repo named `mistral-7b-from-scratch` (no README, we bring our own).
+1. **GitHub**: you have one. Create an empty public repo named `mistral-7b` (no README, we bring our own).
 2. **Kaggle**: sign up at kaggle.com → Settings → **Phone verification** (required for GPU and internet in notebooks).
 3. **Hugging Face**: sign up → Settings → Access Tokens → create a **read** token. Copy it.
    - Open `huggingface.co/mistralai/Mistral-7B-v0.1` and accept the terms if a form appears.
@@ -32,7 +32,7 @@ On your laptop (Git installed):
 unzip mistral-7b-from-scratch.zip && cd mistral-7b-from-scratch
 git init && git add . && git commit -m "Mistral 7B from scratch: model, tests, notebooks, lab"
 git branch -M main
-git remote add origin https://github.com/<you>/mistral-7b-from-scratch.git
+git remote add origin https://github.com/<you>/mistral-7b.git
 git push -u origin main
 ```
 
@@ -49,7 +49,7 @@ pytest -q          # 6 passed
 ## Step 3 · Open notebooks on Kaggle or Colab straight from GitHub
 
 - **Kaggle**: Create → New Notebook → File → **Import Notebook** → GitHub tab → paste your repo URL → pick a notebook. Then right panel: **Accelerator: GPU T4 x2**, **Internet: On**, Secrets: `HF_TOKEN`.
-- **Colab**: open `https://colab.research.google.com/github/<you>/mistral-7b-from-scratch/blob/main/notebooks/03_train_tiny_mistral.ipynb`. Runtime → Change runtime type → T4 GPU. Add `HF_TOKEN` in the key icon (Secrets) panel.
+- **Colab**: open `https://colab.research.google.com/github/<you>/mistral-7b/blob/main/notebooks/03_train_tiny_mistral.ipynb`. Runtime → Change runtime type → T4 GPU. Add `HF_TOKEN` in the key icon (Secrets) panel.
 
 The first cell of every notebook clones your repo, so the `mistral_scratch` package is importable.
 
@@ -72,7 +72,7 @@ Add a `README.md` header in the Space (title, `sdk: gradio`, `app_file: app.py`)
 
 ## Step 5 · The visual lab on GitHub Pages
 
-Repo → Settings → Pages → Source: **Deploy from a branch** → `main` / `/ (root)`. Your lab is then at `https://<you>.github.io/mistral-7b-from-scratch/lab/`. Put that link at the top of your README.
+Repo → Settings → Pages → Source: **Deploy from a branch** → `main` / `/ (root)`. Your lab is then at `https://<you>.github.io/mistral-7b/lab/`. Put that link at the top of your README.
 
 ## Should you use Claude Code?
 
