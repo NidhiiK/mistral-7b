@@ -66,8 +66,6 @@ See [`results/RESULTS.md`](results/RESULTS.md). Highlights:
 - Real 7B in fp16 on 2× T4: max logit diff ___, top-1 agreement ___%, decoding ___ tok/s
 - Tiny Mistral: val loss 10.4 → ___ in 3,000 steps
 
-## What I learned
-_Write 4–5 bullets in your own words after finishing. Example prompts: the RoPE weight-layout bug; why the rolling cache is exact; why decoding is memory-bound; what Table 2 actually shows._
 
 ## References
 Jiang et al. 2023 (Mistral 7B) · Ainslie et al. 2023 (GQA) · Beltagy et al. 2020 (Longformer) · Su et al. 2021 (RoFormer) · Shazeer 2020 (GLU variants) · Zhang & Sennrich 2019 (RMSNorm) · Touvron et al. 2023 (Llama 2) · Eldan & Li 2023 (TinyStories)
